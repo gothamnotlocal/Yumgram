@@ -1,14 +1,22 @@
 
-name: CI
+name: Yumgram iOS Build
 
 on:
   push:
-    branches: [ master ]
+    branches:
+      - master
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: macos-15
+
+    env:
+      TG_API_ID: ${{ secrets.TG_API_ID }}
+      TG_API_HASH: ${{ secrets.TG_API_HASH }}
 
     steps:
       - name: Checkout
@@ -17,47 +25,94 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Validate Telegram API secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$TG_API_ID" || -z "$TG_API_HASH" ]]; then
+            echo "Missing TG_API_ID or TG_API_HASH in GitHub Actions Secrets."
+            exit 1
+          fi
+
+          if ! [[ "$TG_API_ID" =~ ^[0-9]+$ ]]; then
+            echo "TG_API_ID must contain only digits."
+            exit 1
+          fi
+
+          if ! [[ "$TG_API_HASH" =~ ^[a-fA-F0-9]{32}$ ]]; then
+            echo "TG_API_HASH must be a 32-character hexadecimal value."
+            exit 1
+          fi
+
       - name: Set active Xcode path
         run: |
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
 
       - name: Create canonical source directory
         run: |
-          set -x
+          set -euo pipefail
           sudo mkdir -p /Users/Shared
           cp -R "$GITHUB_WORKSPACE" /Users/Shared/
-          mv "/Users/Shared/$(basename "$GITHUB_WORKSPACE")" /Users/Shared/telegram-ios
+          mv "/Users/Shared/$(basename "$GITHUB_WORKSPACE")" /Users/Shared/yumgram-ios
+
+      - name: Configure Yumgram
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /Users/Shared/yumgram-ios
+
+          export TG_API_ID TG_API_HASH
+
+          python3 - <<'PY'
+          import json
+          import os
+
+          path = "build-system/appstore-configuration.json"
+
+          with open(path, "r", encoding="utf-8") as f:
+              config = json.load(f)
+
+          config["bundle_id"] = "com.gothamnotlocal.yumgram"
+          config["api_id"] = os.environ["TG_API_ID"]
+          config["api_hash"] = os.environ["TG_API_HASH"]
+          config["app_specific_url_scheme"] = "yumgram"
+          config["appstore_id"] = "0"
+
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(config, f, indent=2)
+              f.write("\n")
+          PY
 
       - name: Restore Bazel cache
         uses: actions/cache@v4
         with:
           path: /private/var/tmp/_bazel_containerhost
-          key: ${{ runner.os }}-bazel-macos15-${{ hashFiles('versions.json') }}-${{ github.sha }}
+          key: ${{ runner.os }}-bazel-yumgram-${{ hashFiles('versions.json') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-bazel-macos15-${{ hashFiles('versions.json') }}-
+            ${{ runner.os }}-bazel-yumgram-${{ hashFiles('versions.json') }}-
 
-      - name: Build the App
+      - name: Build Yumgram
+        shell: bash
         run: |
-          set -x
-          SOURCE_DIR=/Users/Shared/telegram-ios
+          set -euo pipefail
+
+          SOURCE_DIR=/Users/Shared/yumgram-ios
           BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
 
           cd "$SOURCE_DIR"
 
           BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
-
-          export APP_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["app"]);')
-
-          export COMMIT_COUNT=$(git rev-list --count HEAD)
-          export COMMIT_COUNT="$(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))"
-
-          export BUILD_NUMBER="$COMMIT_COUNT"
+          APP_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["app"])')"
+          COMMIT_COUNT="$(git rev-list --count HEAD)"
+          BUILD_NUMBER="$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))"
 
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
 
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 build-system/Make/ImportCertificates.py \
+            --path build-system/fake-codesigning/certs
 
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
@@ -71,49 +126,60 @@ jobs:
           rm -rf "$OUTPUT_PATH"
           mkdir -p "$OUTPUT_PATH"
 
+          IPA_FOUND=0
           for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" "$OUTPUT_PATH/"
+            if [[ -f "$f" ]]; then
+              cp "$f" "$OUTPUT_PATH/Yumgram.ipa"
+              IPA_FOUND=1
+              break
+            fi
           done
 
-          mkdir -p build/DSYMs
+          if [[ "$IPA_FOUND" -ne 1 ]]; then
+            echo "Build finished but Telegram.ipa was not found."
+            exit 1
+          fi
 
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
+          mkdir -p build/DSYMs
+          find bazel-out -type d -name "*.dSYM" -print0 | while IFS= read -r -d '' f; do
             cp -R "$f" build/DSYMs/
           done
 
-          zip -r "./$OUTPUT_PATH/Telegram.DSYMs.zip" build/DSYMs 1>/dev/null
+          if [[ -n "$(find build/DSYMs -mindepth 1 -print -quit)" ]]; then
+            zip -r "$OUTPUT_PATH/Yumgram.DSYMs.zip" build/DSYMs >/dev/null
+          fi
 
-      - name: Create Release
+      - name: Create Yumgram Release
         id: create_release
         uses: actions/create-release@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: Telegram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+          tag_name: yumgram-build-${{ env.BUILD_NUMBER }}
+          release_name: Yumgram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
           body: |
-            An unsigned build of Telegram for iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+            Unsigned Yumgram iOS build.
+            Install and sign the IPA using a compatible signing tool.
           draft: false
           prerelease: false
 
-      - name: Upload Release IPA
-        id: upload-release-ipa
+      - name: Upload Yumgram IPA
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram.ipa
+          asset_path: /Users/Shared/yumgram-ios/build/artifacts/Yumgram.ipa
+          asset_name: Yumgram.ipa
           asset_content_type: application/zip
 
-      - name: Upload Release DSYM
-        id: upload-release-dsym
+      - name: Upload Yumgram DSYMs
+        if: hashFiles('/Users/Shared/yumgram-ios/build/artifacts/Yumgram.DSYMs.zip') != ''
         uses: actions/upload-release-asset@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram.DSYMs.zip
+          asset_path: /Users/Shared/yumgram-ios/build/artifacts/Yumgram.DSYMs.zip
+          asset_name: Yumgram.DSYMs.zip
           asset_content_type: application/zip
