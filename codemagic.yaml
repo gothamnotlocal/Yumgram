@@ -26,6 +26,11 @@ workflows:
           git submodule sync --recursive
           git submodule update --init --recursive
 
+      - name: Install Metal Toolchain
+        script: |
+          sudo xcodebuild -downloadComponent MetalToolchain
+          xcrun -f metal
+
       - name: Build Yumgram
         script: |
           set -e
@@ -62,7 +67,7 @@ workflows:
 
           cp "$IPA_PATH" build/artifacts/Yumgram.ipa
 
-          find bazel-out -type d -name '*.dSYM' -exec cp -R {} build/artifacts/;
+          find bazel-out -type d -name '*.dSYM' -exec cp -R {} build/artifacts/ \;
 
     artifacts:
       - build/artifacts/*.ipa
