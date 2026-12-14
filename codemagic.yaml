@@ -1,0 +1,69 @@
+
+workflows:
+  yumgram-ios:
+    name: Yumgram iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      xcode: "27.1"
+
+    cache:
+      cache_paths:
+        - ~/.cache/yumgram-bazel
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: master
+          include: true
+          source: true
+
+    scripts:
+      - name: Checkout submodules
+        script: |
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+      - name: Build Yumgram
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+
+          BAZEL_USER_ROOT="$HOME/.cache/yumgram-bazel"
+
+          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
+          APP_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["app"])')"
+          COMMIT_COUNT="$(git rev-list --count HEAD)"
+          BUILD_NUMBER=$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))
+
+          echo "Building Yumgram $APP_VERSION ($BUILD_NUMBER)"
+
+          python3 build-system/Make/ImportCertificates.py \
+            --path build-system/fake-codesigning/certs
+
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$BAZEL_USER_ROOT" \
+            build \
+            --configurationPath="build-system/appstore-configuration.json" \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER"
+
+          mkdir -p build/artifacts
+
+          IPA_PATH="$(find bazel-out -path '*/bin/Telegram/Telegram.ipa' -print -quit)"
+
+          if [ -z "$IPA_PATH" ]; then
+            echo "ERROR: IPA file was not found"
+            exit 1
+          fi
+
+          cp "$IPA_PATH" build/artifacts/Yumgram.ipa
+
+          find bazel-out -type d -name '*.dSYM' -exec cp -R {} build/artifacts/ \;
+
+    artifacts:
+      - build/artifacts/*.ipa
+      - build/artifacts/*.dSYM
