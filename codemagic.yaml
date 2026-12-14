@@ -1,8 +1,7 @@
-
 workflows:
   yumgram-ios:
     name: Yumgram iOS IPA
-    instance_type: mac_mini_m4
+    instance_type: mac_mini_m2
     max_build_duration: 120
 
     environment:
@@ -26,6 +25,14 @@ workflows:
           git submodule sync --recursive
           git submodule update --init --recursive
 
+      - name: Install build tools
+        script: |
+          set -e
+          brew install ccache coreutils
+          sudo mkdir -p /usr/local/bin
+          sudo ln -sf "$(brew --prefix)/bin/ccache" /usr/local/bin/ccache
+          sudo ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl
+
       - name: Install Metal Toolchain
         script: |
           sudo xcodebuild -downloadComponent MetalToolchain
@@ -38,16 +45,14 @@ workflows:
 
           python3 - <<'PY'
           from pathlib import Path
+          import plistlib
+          import datetime
 
           path = Path("build-system/Make/GenerateProfiles.py")
           source = path.read_text()
 
           if "profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)" not in source:
-              source = source.replace(
-                  "import plistlib\n",
-                  "import plistlib\nimport datetime\n",
-                  1
-              )
+              source = source.replace("import plistlib\n", "import plistlib\nimport datetime\n", 1)
 
               old = """    with open(parsed_plist_file, 'w+') as file:
                   file.write(parsed_plist)
@@ -68,10 +73,9 @@ workflows:
               if old not in source:
                   raise SystemExit("Could not locate profile processing code")
 
-              source = source.replace(old, new, 1)
-              path.write_text(source)
+              path.write_text(source.replace(old, new, 1))
 
-          print("Fake profile expiration patch ready")
+          print("Fake profile patch ready")
           PY
 
           mkdir -p build-input/generated-codesigning/profiles
@@ -96,6 +100,10 @@ workflows:
           set -e
           cd "$CM_BUILD_DIR"
 
+          export PATH="$(brew --prefix)/bin:$PATH"
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export USE_CCACHE=1
+
           BAZEL_USER_ROOT="$HOME/.cache/yumgram-bazel"
 
           BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
@@ -115,7 +123,7 @@ workflows:
 
           mkdir -p build/artifacts
 
-          IPA_PATH="$(find bazel-out -path '*/bin/Telegram/Telegram.ipa' -print -quit)"
+          IPA_PATH="$(find -H bazel-out -path '*/bin/Telegram/Telegram.ipa' -print -quit)"
 
           if [ -z "$IPA_PATH" ]; then
             echo "ERROR: IPA file was not found"
@@ -124,7 +132,7 @@ workflows:
 
           cp "$IPA_PATH" build/artifacts/Yumgram.ipa
 
-          find bazel-out -type d -name '*.dSYM' \
+          find -H bazel-out -type d -name '*.dSYM' \
             -exec cp -R {} build/artifacts/ \;
 
     artifacts:
