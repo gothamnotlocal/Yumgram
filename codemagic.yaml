@@ -61,7 +61,7 @@ workflows:
 
           cp "$IPA_PATH" build/artifacts/Yumgram.ipa
 
-          find bazel-out -type d -name '*.dSYM' -exec cp -R {} build/artifacts/ \
+          find bazel-out -type d -name '*.dSYM' -exec cp -R {} build/artifacts/;
 
     artifacts:
       - build/artifacts/*.ipa
