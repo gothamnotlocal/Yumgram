@@ -14,10 +14,6 @@ jobs:
   build:
     runs-on: macos-15
 
-    env:
-      TG_API_ID: ${{ secrets.TG_API_ID }}
-      TG_API_HASH: ${{ secrets.TG_API_HASH }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,25 +21,27 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Validate Telegram API secrets
+      - name: Validate Yumgram configuration
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -z "$TG_API_ID" || -z "$TG_API_HASH" ]]; then
-            echo "Missing TG_API_ID or TG_API_HASH in GitHub Actions Secrets."
-            exit 1
-          fi
+          python3 - <<'PY'
+          import json
+          import re
 
-          if ! [[ "$TG_API_ID" =~ ^[0-9]+$ ]]; then
-            echo "TG_API_ID must contain only digits."
-            exit 1
-          fi
+          path = "build-system/appstore-configuration.json"
 
-          if ! [[ "$TG_API_HASH" =~ ^[a-fA-F0-9]{32}$ ]]; then
-            echo "TG_API_HASH must be a 32-character hexadecimal value."
-            exit 1
-          fi
+          with open(path, encoding="utf-8") as f:
+              config = json.load(f)
+
+          assert config["bundle_id"] == "com.gothamnotlocal.yumgram"
+          assert config["app_specific_url_scheme"] == "yumgram"
+          assert str(config["api_id"]).isdigit()
+          assert re.fullmatch(r"[a-fA-F0-9]{32}", config["api_hash"])
+
+          print("Yumgram configuration validated.")
+          PY
 
       - name: Set active Xcode path
         run: |
@@ -56,34 +54,6 @@ jobs:
           sudo mkdir -p /Users/Shared
           cp -R "$GITHUB_WORKSPACE" /Users/Shared/
           mv "/Users/Shared/$(basename "$GITHUB_WORKSPACE")" /Users/Shared/yumgram-ios
-
-      - name: Configure Yumgram
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd /Users/Shared/yumgram-ios
-
-          export TG_API_ID TG_API_HASH
-
-          python3 - <<'PY'
-          import json
-          import os
-
-          path = "build-system/appstore-configuration.json"
-
-          with open(path, "r", encoding="utf-8") as f:
-              config = json.load(f)
-
-          config["bundle_id"] = "com.gothamnotlocal.yumgram"
-          config["api_id"] = os.environ["TG_API_ID"]
-          config["api_hash"] = os.environ["TG_API_HASH"]
-          config["app_specific_url_scheme"] = "yumgram"
-          config["appstore_id"] = "0"
-
-          with open(path, "w", encoding="utf-8") as f:
-              json.dump(config, f, indent=2)
-              f.write("\n")
-          PY
 
       - name: Restore Bazel cache
         uses: actions/cache@v4
@@ -136,14 +106,15 @@ jobs:
           done
 
           if [[ "$IPA_FOUND" -ne 1 ]]; then
-            echo "Build finished but Telegram.ipa was not found."
+            echo "Yumgram IPA was not found."
             exit 1
           fi
 
           mkdir -p build/DSYMs
-          find bazel-out -type d -name "*.dSYM" -print0 | while IFS= read -r -d '' f; do
-            cp -R "$f" build/DSYMs/
-          done
+          find bazel-out -type d -name "*.dSYM" -print0 |
+            while IFS= read -r -d '' f; do
+              cp -R "$f" build/DSYMs/
+            done
 
           if [[ -n "$(find build/DSYMs -mindepth 1 -print -quit)" ]]; then
             zip -r "$OUTPUT_PATH/Yumgram.DSYMs.zip" build/DSYMs >/dev/null
@@ -159,7 +130,7 @@ jobs:
           release_name: Yumgram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
           body: |
             Unsigned Yumgram iOS build.
-            Install and sign the IPA using a compatible signing tool.
+            Install and sign using KSign.
           draft: false
           prerelease: false
 
@@ -171,15 +142,4 @@ jobs:
           upload_url: ${{ steps.create_release.outputs.upload_url }}
           asset_path: /Users/Shared/yumgram-ios/build/artifacts/Yumgram.ipa
           asset_name: Yumgram.ipa
-          asset_content_type: application/zip
-
-      - name: Upload Yumgram DSYMs
-        if: hashFiles('/Users/Shared/yumgram-ios/build/artifacts/Yumgram.DSYMs.zip') != ''
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/yumgram-ios/build/artifacts/Yumgram.DSYMs.zip
-          asset_name: Yumgram.DSYMs.zip
           asset_content_type: application/zip
