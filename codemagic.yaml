@@ -40,7 +40,7 @@ workflows:
           sudo xcodebuild -downloadComponent MetalToolchain
           xcrun -f metal
 
-      - name: Configure Xcode managed signing
+      - name: Configure no-profile build
         script: |
           set -e
           cd "$CM_BUILD_DIR"
@@ -51,27 +51,27 @@ workflows:
           path = Path("build-system/Make/Make.py")
           source = path.read_text()
 
-          anchor = "    bazel_command_line.set_configuration(arguments.configuration)"
+          old = """        if self.disable_provisioning_profiles:
+                      combined_arguments += ['--//Telegram:disableProvisioningProfiles']
+          """
 
-          if "bazel_command_line.set_disable_provisioning_profiles()" in source:
-              print("Provisioning profiles switch already exists")
+          new = """        if self.disable_provisioning_profiles:
+                      combined_arguments += ['--//Telegram:disableProvisioningProfiles']
+                      combined_arguments += ['--//Telegram:disableExtensions']
+          """
+
+          if "--//Telegram:disableExtensions" in source:
+              print("Extension exclusion already configured")
           else:
-              if source.count(anchor) != 1:
+              if old not in source:
                   raise SystemExit(
-                      "ERROR: Expected unique build configuration line not found"
+                      "ERROR: Could not find provisioning arguments block"
                   )
-
-              replacement = (
-                  "    bazel_command_line.set_disable_provisioning_profiles()\n"
-                  + anchor
-              )
-
-              source = source.replace(anchor, replacement, 1)
+              source = source.replace(old, new, 1)
               path.write_text(source)
-              print("Provisioning profiles switch added")
 
           compile(source, str(path), "exec")
-          print("Make.py syntax check passed")
+          print("No-profile and no-extension build configured")
           PY
 
       - name: Build Yumgram
@@ -91,6 +91,7 @@ workflows:
           BUILD_NUMBER=$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))
 
           echo "Building Yumgram $APP_VERSION ($BUILD_NUMBER)"
+          echo "Extensions disabled; provisioning profiles disabled"
 
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
@@ -105,24 +106,21 @@ workflows:
           IPA_PATH="bazel-bin/Telegram/Telegram.ipa"
 
           if [ ! -f "$IPA_PATH" ]; then
-            echo "ERROR: IPA not found"
+            echo "ERROR: IPA was not generated"
             find bazel-bin -name "*.ipa" -print || true
             exit 1
           fi
 
           cp "$IPA_PATH" build/artifacts/Yumgram.ipa
 
-          echo "IPA created successfully:"
+          echo "IPA generated:"
           ls -lh build/artifacts/Yumgram.ipa
 
       - name: Verify IPA
         script: |
           set -e
-          IPA="build/artifacts/Yumgram.ipa"
-
-          test -s "$IPA"
-          unzip -t "$IPA"
-
+          test -s build/artifacts/Yumgram.ipa
+          unzip -t build/artifacts/Yumgram.ipa
           echo "IPA archive verification passed"
 
     artifacts:
