@@ -10,6 +10,7 @@ import UndoUI
 import EmojiStatusSelectionComponent
 import EntityKeyboard
 import PromptUI
+import SwiftSignalKit
 
 /// The header's Settings-only taps (today's `PeerInfoScreenNode` data branch for Settings, `PeerInfoScreen.swift:
 /// 2246-2340`): the status line's copy menu, and the emoji status (or Premium star) opening the status picker.
@@ -46,6 +47,13 @@ extension SettingsScreen {
         }))
         actions.append(ContextMenuAction(content: .text(title: "Yumgram: баланс TON", accessibilityLabel: "Yumgram: баланс TON"), action: { [weak self] in
             self?.openYumgramBalancePrompt(isTon: true)
+        }))
+        actions.append(ContextMenuAction(content: .text(title: "Yumgram: добавить подарок", accessibilityLabel: "Yumgram: добавить подарок"), action: { [weak self] in
+            self?.openYumgramAddGiftPrompt()
+        }))
+        actions.append(ContextMenuAction(content: .text(title: "Yumgram: убрать добавленные подарки", accessibilityLabel: "Yumgram: убрать добавленные подарки"), action: { [weak self] in
+            YumgramLocalGifts.clear()
+            self?.presentYumgramToast("Добавленные подарки убраны. Переоткройте профиль.")
         }))
         guard !actions.isEmpty else {
             return
@@ -144,6 +152,40 @@ extension SettingsScreen {
             }
             let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
             self.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: "Сохранено. Переоткройте настройки.", timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+        })
+        self.present(controller, in: .window(.root))
+    }
+}
+
+/// Yumgram's local gifts: a collectible is fetched by its link and shown in your own profile on this device only.
+extension SettingsScreen {
+    func presentYumgramToast(_ text: String) {
+        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+        self.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+    }
+
+    func openYumgramAddGiftPrompt() {
+        let controller = promptController(context: self.context, text: "Ссылка на подарок (t.me/nft/...)", value: "", placeholder: "https://t.me/nft/PlushPepe-2530", characterLimit: 200, apply: { [weak self] value in
+            guard let self, let value else {
+                return
+            }
+            var slug = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let range = slug.range(of: "/nft/") {
+                slug = String(slug[range.upperBound...])
+            }
+            if let queryIndex = slug.firstIndex(where: { $0 == "?" || $0 == "/" }) {
+                slug = String(slug[..<queryIndex])
+            }
+            if slug.isEmpty {
+                return
+            }
+            let _ = (self.context.engine.payments.getUniqueStarGift(slug: slug)
+            |> deliverOnMainQueue).start(next: { [weak self] gift in
+                let added = YumgramLocalGifts.add(gift)
+                self?.presentYumgramToast(added ? "Подарок добавлен. Переоткройте профиль." : "Этот подарок уже добавлен.")
+            }, error: { [weak self] _ in
+                self?.presentYumgramToast("Не нашёл такой подарок. Проверьте ссылку.")
+            })
         })
         self.present(controller, in: .window(.root))
     }

@@ -3442,12 +3442,17 @@ public final class ProfileGiftsContext {
     private let impl: QueueLocalObject<ProfileGiftsContextImpl>
     
     public var state: Signal<ProfileGiftsContext.State, NoError> {
+        let showsLocalGifts = self.showsLocalGifts
         return Signal { subscriber in
             let disposable = MetaDisposable()
             
             self.impl.with { impl in
                 disposable.set(impl.state.start(next: { value in
-                    subscriber.putNext(value)
+                    if showsLocalGifts {
+                        subscriber.putNext(YumgramLocalGifts.apply(to: value))
+                    } else {
+                        subscriber.putNext(value)
+                    }
                 }))
             }
             
@@ -3457,6 +3462,7 @@ public final class ProfileGiftsContext {
     
     public let peerId: EnginePeer.Id
     public let collectionId: Int32?
+    private let showsLocalGifts: Bool
     
     public init(
         account: Account,
@@ -3468,6 +3474,7 @@ public final class ProfileGiftsContext {
     ) {
         self.peerId = peerId
         self.collectionId = collectionId
+        self.showsLocalGifts = peerId == account.peerId && collectionId == nil
         
         let queue = self.queue
         self.impl = QueueLocalObject(queue: queue, generate: {
