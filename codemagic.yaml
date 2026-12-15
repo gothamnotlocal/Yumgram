@@ -67,7 +67,16 @@ workflows:
                   file.write(parsed_plist)
 
               with open(parsed_plist_file, 'rb') as file:
-                  profile = plistlib.load(file)
+    profile = plistlib.load(file)
+
+config = json.load(open('build-system/appstore-configuration.json'))
+entitlements = profile.setdefault('Entitlements', {})
+expected_app_id = config['team_id'] + '.' + config['bundle_id']
+
+if entitlements.get('application-identifier') == expected_app_id:
+    entitlements['aps-environment'] = 'development'
+
+profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)
 
               profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)
 
