@@ -31,9 +31,8 @@ workflows:
         script: |
           set -e
           brew install ccache coreutils
-          sudo mkdir -p /usr/local/bin
-          sudo ln -sf "$(brew --prefix)/bin/ccache" /usr/local/bin/ccache
-          sudo ln -sf /usr/sbin/sysctl /usr/local/bin/sysctl
+          export PATH="$(brew --prefix)/bin:$PATH"
+          ccache --version
 
       - name: Install Metal Toolchain
         script: |
@@ -41,7 +40,7 @@ workflows:
           sudo xcodebuild -downloadComponent MetalToolchain
           xcrun -f metal
 
-      - name: Configure unsigned device build
+      - name: Configure Xcode managed signing
         script: |
           set -e
           cd "$CM_BUILD_DIR"
@@ -52,57 +51,27 @@ workflows:
           path = Path("build-system/Make/Make.py")
           source = path.read_text()
 
-          marker = '''    resolve_configuration(
-          '''
+          anchor = "    bazel_command_line.set_configuration(arguments.configuration)"
 
-          build_start = source.find("def build(bazel, arguments):")
-          if build_start < 0:
-              raise SystemExit("ERROR: build() function not found")
-
-          build_end = source.find(
-              "\\n# What `Make.py test",
-              build_start
-          )
-
-          if build_end < 0:
-              raise SystemExit("ERROR: build() function boundary not found")
-
-          section = source[build_start:build_end]
-
-          old = '''    resolve_configuration(
-          base_path=os.getcwd(),
-          bazel_command_line=bazel_command_line,
-          arguments=arguments,
-          additional_codesigning_output_path=None
-          )
-
-          bazel_command_line.set_configuration(arguments.configuration)
-          '''
-
-          new = '''    resolve_configuration(
-          base_path=os.getcwd(),
-          bazel_command_line=bazel_command_line,
-          arguments=arguments,
-          additional_codesigning_output_path=None
-          )
-
-          if arguments.xcodeManagedCodesigning:
-              bazel_command_line.set_disable_provisioning_profiles()
-
-          bazel_command_line.set_configuration(arguments.configuration)
-          '''
-
-          if new in section:
-              print("Unsigned build patch already applied")
-          elif old in section:
-              section = section.replace(old, new, 1)
-              source = source[:build_start] + section + source[build_end:]
-              path.write_text(source)
-              print("Unsigned device build patch applied")
+          if "bazel_command_line.set_disable_provisioning_profiles()" in source:
+              print("Provisioning profiles switch already exists")
           else:
-              raise SystemExit(
-                  "ERROR: Could not safely patch build() function"
+              if source.count(anchor) != 1:
+                  raise SystemExit(
+                      "ERROR: Expected unique build configuration line not found"
+                  )
+
+              replacement = (
+                  "    bazel_command_line.set_disable_provisioning_profiles()\n"
+                  + anchor
               )
+
+              source = source.replace(anchor, replacement, 1)
+              path.write_text(source)
+              print("Provisioning profiles switch added")
+
+          compile(source, str(path), "exec")
+          print("Make.py syntax check passed")
           PY
 
       - name: Build Yumgram
@@ -122,7 +91,6 @@ workflows:
           BUILD_NUMBER=$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))
 
           echo "Building Yumgram $APP_VERSION ($BUILD_NUMBER)"
-          echo "Using Xcode-managed build configuration without provisioning profiles"
 
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
@@ -137,21 +105,25 @@ workflows:
           IPA_PATH="bazel-bin/Telegram/Telegram.ipa"
 
           if [ ! -f "$IPA_PATH" ]; then
-            echo "ERROR: IPA was not generated"
-            find bazel-bin -name "*.ipa" -print
+            echo "ERROR: IPA not found"
+            find bazel-bin -name "*.ipa" -print || true
             exit 1
           fi
 
           cp "$IPA_PATH" build/artifacts/Yumgram.ipa
 
-          find bazel-bin/Telegram \
-            -maxdepth 1 \
-            -type d \
-            -name "*.dSYM" \
-            -exec cp -R {} build/artifacts/ \;
-
-          echo "IPA artifact created:"
+          echo "IPA created successfully:"
           ls -lh build/artifacts/Yumgram.ipa
+
+      - name: Verify IPA
+        script: |
+          set -e
+          IPA="build/artifacts/Yumgram.ipa"
+
+          test -s "$IPA"
+          unzip -t "$IPA"
+
+          echo "IPA archive verification passed"
 
     artifacts:
       - build/artifacts/*.ipa
