@@ -1,3 +1,4 @@
+
 workflows:
   yumgram-ios:
     name: Yumgram iOS IPA
@@ -55,33 +56,38 @@ workflows:
           source = path.read_text()
 
           if "profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)" not in source:
-              source = source.replace("import plistlib\n", "import plistlib\nimport datetime\nimport json\n", 1)
+              source = source.replace(
+                  "import plistlib\n",
+                  "import plistlib\nimport datetime\nimport json\n",
+                  1
+              )
 
               old = """    with open(parsed_plist_file, 'w+') as file:
                   file.write(parsed_plist)
           """
 
-              new = """    parsed_plist = parsed_plist.replace('ph.telegra.Telegraph', json.load(open('build-system/appstore-configuration.json'))['bundle_id'])
+              new = """    parsed_plist = parsed_plist.replace(
+        'ph.telegra.Telegraph',
+        json.load(open('build-system/appstore-configuration.json'))['bundle_id']
+    )
 
-              with open(parsed_plist_file, 'w+') as file:
-                  file.write(parsed_plist)
+    with open(parsed_plist_file, 'w+') as file:
+        file.write(parsed_plist)
 
-              with open(parsed_plist_file, 'rb') as file:
-    profile = plistlib.load(file)
+    with open(parsed_plist_file, 'rb') as file:
+        profile = plistlib.load(file)
 
-config = json.load(open('build-system/appstore-configuration.json'))
-entitlements = profile.setdefault('Entitlements', {})
-expected_app_id = config['team_id'] + '.' + config['bundle_id']
+    config = json.load(open('build-system/appstore-configuration.json'))
+    entitlements = profile.setdefault('Entitlements', {})
+    expected_app_id = config['team_id'] + '.' + config['bundle_id']
 
-if entitlements.get('application-identifier') == expected_app_id:
-    entitlements['aps-environment'] = 'development'
+    if entitlements.get('application-identifier') == expected_app_id:
+        entitlements['aps-environment'] = 'development'
 
-profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)
+    profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)
 
-              profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)
-
-              with open(parsed_plist_file, 'wb') as file:
-                  plistlib.dump(profile, file, fmt=plistlib.FMT_XML)
+    with open(parsed_plist_file, 'wb') as file:
+        plistlib.dump(profile, file, fmt=plistlib.FMT_XML)
           """
 
               if old not in source:
