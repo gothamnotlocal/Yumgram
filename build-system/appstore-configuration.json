@@ -4,7 +4,7 @@
   "api_hash": "4ea0b79f10c1bf5c43fe9151732cdcc1",
   "team_id": "C67CF9S4VU",
   "is_internal_build": "false",
-  "is_appstore_build": "true",
+  "is_appstore_build": "false",
   "appstore_id": "0",
   "app_specific_url_scheme": "yumgram",
   "premium_iap_product_id": "org.telegram.telegramPremium.monthly",
