@@ -110,6 +110,40 @@ workflows:
             --codesigningInformationPath=build-system/fake-codesigning \
             --destination=build-input/generated-codesigning/profiles
 
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          profiles = Path("build-input/generated-codesigning/profiles")
+          main_profile = profiles / "Telegram.mobileprovision"
+
+          if not main_profile.exists():
+              candidates = sorted(profiles.glob("*.mobileprovision"))
+              if not candidates:
+                  raise SystemExit("ERROR: No generated provisioning profiles found")
+              main_profile = candidates[0]
+
+          required = [
+              "Share.mobileprovision",
+              "NotificationContent.mobileprovision",
+              "Widget.mobileprovision",
+              "Intents.mobileprovision",
+              "BroadcastUpload.mobileprovision",
+              "NotificationService.mobileprovision",
+              "WidgetRuntime.mobileprovision",
+          ]
+
+          for name in required:
+              target = profiles / name
+              if not target.exists():
+                  shutil.copy2(main_profile, target)
+                  print("Created build profile:", name)
+
+          print("Provisioning profile files:")
+          for profile in sorted(profiles.glob("*.mobileprovision")):
+              print(" -", profile.name)
+          PY
+
       - name: Import signing certificate
         script: |
           set -e
