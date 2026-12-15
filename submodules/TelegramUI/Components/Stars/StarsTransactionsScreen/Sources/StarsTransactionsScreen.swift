@@ -608,9 +608,9 @@ final class StarsTransactionsScreenComponent: Component {
             
             let formattedBalance: String
             if component.starsContext.ton {
-                formattedBalance = formatTonAmountText(self.starsState?.balance.value ?? 0, dateTimeFormat: environment.dateTimeFormat)
+                formattedBalance = formatTonAmountText(YumgramTweaks.displayedTon(self.starsState?.balance.value ?? 0), dateTimeFormat: environment.dateTimeFormat)
             } else {
-                formattedBalance = formatStarsAmountText(self.starsState?.balance ?? StarsAmount.zero, dateTimeFormat: environment.dateTimeFormat)
+                formattedBalance = formatStarsAmountText(YumgramTweaks.displayedStars(self.starsState?.balance ?? StarsAmount.zero), dateTimeFormat: environment.dateTimeFormat)
             }
             let smallLabelFont = Font.regular(11.0)
             let labelFont = Font.semibold(14.0)
@@ -777,7 +777,7 @@ final class StarsTransactionsScreenComponent: Component {
                             theme: environment.theme,
                             strings: environment.strings,
                             dateTimeFormat: environment.dateTimeFormat,
-                            count: self.starsState?.balance ?? StarsAmount.zero,
+                            count: YumgramTweaks.displayed(self.starsState?.balance ?? StarsAmount.zero, isTon: component.starsContext.ton),
                             currency: component.starsContext.ton ? .ton : .stars,
                             rate: component.starsContext.ton ? self.revenueState?.usdRate : nil,
                             actionTitle: component.starsContext.ton ? environment.strings.Ton_Withdraw : (withdrawAvailable ? environment.strings.Stars_Intro_BuyShort : environment.strings.Stars_Intro_Buy),

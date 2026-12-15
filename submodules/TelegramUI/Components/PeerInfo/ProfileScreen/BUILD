@@ -116,6 +116,7 @@ swift_library(
         "//submodules/PhoneNumberFormat",
         "//submodules/PremiumUI",
         "//submodules/PresentationDataUtils",
+        "//submodules/PromptUI",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/SearchUI",
         "//submodules/SearchBarNode",

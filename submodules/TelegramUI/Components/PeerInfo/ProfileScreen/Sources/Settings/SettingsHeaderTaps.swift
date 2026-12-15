@@ -9,6 +9,7 @@ import PhoneNumberFormat
 import UndoUI
 import EmojiStatusSelectionComponent
 import EntityKeyboard
+import PromptUI
 
 /// The header's Settings-only taps (today's `PeerInfoScreenNode` data branch for Settings, `PeerInfoScreen.swift:
 /// 2246-2340`): the status line's copy menu, and the emoji status (or Premium star) opening the status picker.
@@ -40,6 +41,12 @@ extension SettingsScreen {
                 self.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_UsernameCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
             }))
         }
+        actions.append(ContextMenuAction(content: .text(title: "Yumgram: баланс звёзд", accessibilityLabel: "Yumgram: баланс звёзд"), action: { [weak self] in
+            self?.openYumgramBalancePrompt(isTon: false)
+        }))
+        actions.append(ContextMenuAction(content: .text(title: "Yumgram: баланс TON", accessibilityLabel: "Yumgram: баланс TON"), action: { [weak self] in
+            self?.openYumgramBalancePrompt(isTon: true)
+        }))
         guard !actions.isEmpty else {
             return
         }
@@ -101,6 +108,43 @@ extension SettingsScreen {
             self?.push(c)
         }
         self.emojiStatusSelectionController = controller
+        self.present(controller, in: .window(.root))
+    }
+}
+
+/// Yumgram's local balance panel: what the Stars / TON rows show on this device. Empty input restores the real balance.
+extension SettingsScreen {
+    func openYumgramBalancePrompt(isTon: Bool) {
+        var currentText = ""
+        if isTon {
+            if let nano = YumgramTweaks.fakeTonBalanceNano {
+                currentText = "\(Double(nano) / 1_000_000_000.0)"
+            }
+        } else if let stars = YumgramTweaks.fakeStarsBalance {
+            currentText = "\(stars)"
+        }
+        let title = isTon ? "Баланс TON (пусто = настоящий)" : "Баланс звёзд (пусто = настоящий)"
+        let controller = promptController(context: self.context, text: title, value: currentText, placeholder: isTon ? "например 25.5" : "например 100000", characterLimit: 20, apply: { [weak self] value in
+            guard let self, let value else {
+                return
+            }
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+            if isTon {
+                if text.isEmpty {
+                    YumgramTweaks.fakeTonBalanceNano = nil
+                } else if let ton = Double(text), ton >= 0.0 {
+                    YumgramTweaks.fakeTonBalanceNano = Int64((ton * 1_000_000_000.0).rounded())
+                }
+            } else {
+                if text.isEmpty {
+                    YumgramTweaks.fakeStarsBalance = nil
+                } else if let stars = Int64(text), stars >= 0 {
+                    YumgramTweaks.fakeStarsBalance = stars
+                }
+            }
+            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+            self.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: "Сохранено. Переоткройте настройки.", timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+        })
         self.present(controller, in: .window(.root))
     }
 }

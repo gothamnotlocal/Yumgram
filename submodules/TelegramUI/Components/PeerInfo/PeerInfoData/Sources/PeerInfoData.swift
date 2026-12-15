@@ -956,12 +956,18 @@ public func peerInfoScreenSettingsData(context: AccountContext, peerId: EnginePe
     let starsState: Signal<StarsContext.State?, NoError>
     if let starsContext {
         starsState = starsContext.state
+        |> map { state -> StarsContext.State? in
+            return YumgramTweaks.displayedState(state, isTon: false)
+        }
     } else {
         starsState = .single(nil)
     }
     let tonState: Signal<StarsContext.State?, NoError>
     if let tonContext {
         tonState = tonContext.state
+        |> map { state -> StarsContext.State? in
+            return YumgramTweaks.displayedState(state, isTon: true)
+        }
     } else {
         tonState = .single(nil)
     }

@@ -18,6 +18,9 @@ workflows:
         - pattern: master
           include: true
           source: true
+        - pattern: yumgram-balance
+          include: true
+          source: true
 
     scripts:
       - name: Checkout submodules
