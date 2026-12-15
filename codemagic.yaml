@@ -26,6 +26,7 @@ workflows:
     scripts:
       - name: Checkout submodules
         script: |
+          set -e
           git submodule sync --recursive
           git submodule update --init --recursive
 
@@ -39,6 +40,7 @@ workflows:
 
       - name: Install Metal Toolchain
         script: |
+          set -e
           sudo xcodebuild -downloadComponent MetalToolchain
           xcrun -f metal
 
@@ -49,53 +51,27 @@ workflows:
 
           python3 - <<'PY'
           from pathlib import Path
-          import plistlib
-          import datetime
 
-          path = Path("build-system/Make/GenerateProfiles.py")
+          path = Path("build-system/Make/BuildConfiguration.py")
           source = path.read_text()
 
-          if "profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)" not in source:
-              source = source.replace(
-                  "import plistlib\n",
-                  "import plistlib\nimport datetime\nimport json\n",
-                  1
-              )
+          old = """                    if 'aps-environment' not in profile_dict['Entitlements']:
+                        print('Provisioning profile at {} does not include an aps-environment entitlement'.format(file_path))
+                        sys.exit(1)
+                    return profile_dict['Entitlements']['aps-environment']"""
 
-              old = """    with open(parsed_plist_file, 'w+') as file:
-                  file.write(parsed_plist)
-          """
+          new = """                    if 'aps-environment' not in profile_dict['Entitlements']:
+                        return 'development'
+                    return profile_dict['Entitlements']['aps-environment']"""
 
-              new = """    parsed_plist = parsed_plist.replace(
-        'ph.telegra.Telegraph',
-        json.load(open('build-system/appstore-configuration.json'))['bundle_id']
-    )
-
-    with open(parsed_plist_file, 'w+') as file:
-        file.write(parsed_plist)
-
-    with open(parsed_plist_file, 'rb') as file:
-        profile = plistlib.load(file)
-
-    config = json.load(open('build-system/appstore-configuration.json'))
-    entitlements = profile.setdefault('Entitlements', {})
-    expected_app_id = config['team_id'] + '.' + config['bundle_id']
-
-    if entitlements.get('application-identifier') == expected_app_id:
-        entitlements['aps-environment'] = 'development'
-
-    profile['ExpirationDate'] = datetime.datetime(2035, 1, 1)
-
-    with open(parsed_plist_file, 'wb') as file:
-        plistlib.dump(profile, file, fmt=plistlib.FMT_XML)
-          """
-
-              if old not in source:
-                  raise SystemExit("Could not locate profile processing code")
-
-              path.write_text(source.replace(old, new, 1))
-
-          print("Fake profile patch ready")
+          if old in source:
+              source = source.replace(old, new, 1)
+              path.write_text(source)
+              print("APNs build check patched for fake signing")
+          elif new in source:
+              print("APNs build check already patched")
+          else:
+              raise SystemExit("Could not locate APNs check; stopping safely")
           PY
 
           mkdir -p build-input/generated-codesigning/profiles
@@ -112,6 +88,7 @@ workflows:
 
       - name: Import signing certificate
         script: |
+          set -e
           python3 build-system/Make/ImportCertificates.py \
             --path build-system/fake-codesigning/certs
 
