@@ -324,7 +324,8 @@ extension ReplayContext {
         deleteEphemeralMessages(transaction: transaction, peerId: peerId, ids: ids)
     }
     
-    func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
+    func applyDeleteMessagesWithGlobalIds(_ allIds: [Int32]) {
+        let ids = YumgramDeletedMessages.keepIncoming(transaction: transaction, globalIds: allIds)
         // An id that names no stored message names no chat: the counters that could count it are forgotten.
         let attributed = transaction.messageIdsForGlobalIds(ids).count
         var resourceIds: [MediaResourceId] = []
@@ -340,7 +341,8 @@ extension ReplayContext {
         }
     }
     
-    func applyDeleteMessages(_ ids: [MessageId]) {
+    func applyDeleteMessages(_ allIds: [MessageId]) {
+        let ids = YumgramDeletedMessages.keepIncoming(transaction: transaction, ids: allIds)
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
